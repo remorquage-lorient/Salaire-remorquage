@@ -104,9 +104,9 @@ input:checked+.toggle-slider:before{transform:translateX(22px)}
 /* PRINT AREA */
 #print-root{display:none}
 @media print{
-  html,body{height:auto !important;min-height:0 !important}
+  html,body{height:auto !important;min-height:0 !important;background:#fff !important}
   #pin-screen,#main-screen{display:none !important}
-  #print-root{display:block !important;margin:0;padding:0}
+  #print-root{display:block !important;margin:0;padding:0;background:#fff !important}
   @page{margin:16mm 14mm}
 }
 .pdoc{font-family:Cambria,Georgia,"Times New Roman",serif;color:#111;font-size:13.5px;line-height:1.5;max-width:780px;margin:0 auto;padding:20px;page-break-after:always;break-after:page}
@@ -767,7 +767,12 @@ async function generatePDF(){
   const destinataire = document.getElementById('info-destinataire').value;
   const clientSociete = document.getElementById('info-client-societe').value;
   const clientContact = document.getElementById('info-client-contact').value;
-  const objet = document.getElementById('info-objet').value;
+  const navireVal = document.getElementById('info-navire').value;
+  let objet = document.getElementById('info-objet').value;
+  if (/\{navire\}/i.test(objet)){
+    objet = objet.replace(/\{navire\}/gi, navireVal || 'votre navire');
+    document.getElementById('info-objet').value = objet;
+  }
 
   const html = `
     <div class="pdoc">
