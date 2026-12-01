@@ -402,7 +402,6 @@ Toilette de mer à la charge du remorqué</textarea>
     <button class="btn btn-secondary" onclick="saveDevis()">💾 Enregistrer</button>
     <button class="btn btn-primary" onclick="generatePDF()">📄 Générer le PDF</button>
   </div>
-  <button class="btn btn-secondary" id="btn-email" style="display:none;margin-top:8px" onclick="envoyerParEmail()">📧 Envoyer par email (Outlook)</button>
   <div class="success-msg" id="save-success"></div>
 
   <div class="card" style="margin-top:16px">
@@ -894,22 +893,20 @@ async function generatePDF(){
   document.getElementById('print-root').innerHTML = html;
   await waitForImages(document.getElementById('print-root'));
   window.print();
-
-  await saveDevis();
-  document.getElementById('btn-email').style.display = 'block';
 }
 
-function envoyerParEmail(){
-  const numero = state.numero || '';
-  const navire = document.getElementById('info-navire').value || '';
-  const destinataire = document.getElementById('info-destinataire').value || '';
-  const subject = `Devis remorquage${numero?' '+numero:''}${navire?' - '+navire:''}`;
-  const body = `Bonjour${destinataire?' '+destinataire:''},\n\nVeuillez trouver ci-joint notre devis${navire?' pour '+navire:''}.\n\nCordialement,\n${document.getElementById('info-capitaine').value||''}\n\n(Pense à joindre le PDF que tu viens d'enregistrer avant d'envoyer)`;
-  const mailto = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+const EMAIL_PARTAGE = 'capitaines.remorquage@lorient.port.remorquage';
+
+function envoyerDevisParEmail(i){
+  const d = devisList[i];
+  if (!d) return;
+  const subject = `Devis remorquage${d.numero?' '+d.numero:''}${d.navire?' - '+d.navire:''}`;
+  const destinataire = d.destinataire || d.client_contact || '';
+  const body = `Bonjour${destinataire?' '+destinataire:''},\n\nVeuillez trouver ci-joint notre devis${d.navire?' pour '+d.navire:''}.\n\nCordialement,\n${d.capitaine||''}\n\n(Pense à joindre le PDF correspondant avant d'envoyer)`;
+  const mailto = `mailto:?cc=${encodeURIComponent(EMAIL_PARTAGE)}&subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
   // Lien <a> cliqué par programme plutôt que window.location.href : évite que la
   // page elle-même navigue/se recharge si aucun client mail par défaut n'est
-  // configuré sur le PC (ce qui réinitialisait l'app et donnait l'impression
-  // qu'un devis disparaissait de la liste).
+  // configuré sur le PC.
   const a = document.createElement('a');
   a.href = mailto;
   a.style.display = 'none';
@@ -1001,7 +998,10 @@ function renderDevisList(){
         <span class="devis-item-amount">${fmt(d.total_ht)}</span>
       </div>
       <div class="devis-item-sub">${fmtDate(d.date_devis)} — ${escapeHtml(d.client_societe||d.destinataire||'')} <span class="badge badge-${d.statut}">${d.statut}</span></div>
-      <button class="line-del" style="float:right;margin-top:-8px" onclick="event.stopPropagation();supprimerDevis('${d.id}','${escapeHtml(d.numero||'ce devis')}')">🗑️</button>
+      <div style="float:right;margin-top:-8px">
+        <button class="line-del" onclick="event.stopPropagation();envoyerDevisParEmail(${i})" title="Envoyer par email">✉️</button>
+        <button class="line-del" onclick="event.stopPropagation();supprimerDevis('${d.id}','${escapeHtml(d.numero||'ce devis')}')" title="Supprimer">🗑️</button>
+      </div>
     </div>`).join('');
 }
 
