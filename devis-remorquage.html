@@ -402,6 +402,7 @@ Toilette de mer à la charge du remorqué</textarea>
     <button class="btn btn-secondary" onclick="saveDevis()">💾 Enregistrer</button>
     <button class="btn btn-primary" onclick="generatePDF()">📄 Générer le PDF</button>
   </div>
+  <button class="btn btn-secondary" id="btn-email" style="display:none;margin-top:8px" onclick="envoyerParEmail()">📧 Envoyer par email (Outlook)</button>
   <div class="success-msg" id="save-success"></div>
 
   <div class="card" style="margin-top:16px">
@@ -893,6 +894,18 @@ async function generatePDF(){
   document.getElementById('print-root').innerHTML = html;
   await waitForImages(document.getElementById('print-root'));
   window.print();
+
+  await saveDevis();
+  document.getElementById('btn-email').style.display = 'block';
+}
+
+function envoyerParEmail(){
+  const numero = state.numero || '';
+  const navire = document.getElementById('info-navire').value || '';
+  const destinataire = document.getElementById('info-destinataire').value || '';
+  const subject = `Devis remorquage${numero?' '+numero:''}${navire?' - '+navire:''}`;
+  const body = `Bonjour${destinataire?' '+destinataire:''},\n\nVeuillez trouver ci-joint notre devis${navire?' pour '+navire:''}.\n\nCordialement,\n${document.getElementById('info-capitaine').value||''}\n\n(Pense à joindre le PDF que tu viens d'enregistrer avant d'envoyer)`;
+  window.location.href = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
 
 function waitForImages(container){
@@ -978,7 +991,20 @@ function renderDevisList(){
         <span class="devis-item-amount">${fmt(d.total_ht)}</span>
       </div>
       <div class="devis-item-sub">${fmtDate(d.date_devis)} — ${escapeHtml(d.client_societe||d.destinataire||'')} <span class="badge badge-${d.statut}">${d.statut}</span></div>
+      <button class="line-del" style="float:right;margin-top:-8px" onclick="event.stopPropagation();supprimerDevis('${d.id}','${escapeHtml(d.numero||'ce devis')}')">🗑️</button>
     </div>`).join('');
+}
+
+async function supprimerDevis(id, numero){
+  if (!confirm(`Supprimer définitivement le devis ${numero} ? Cette action est irréversible.`)) return;
+  try{
+    const r = await fetch(`${SB}/rest/v1/devis_remorquage?id=eq.${id}`, {method:'DELETE', headers:H});
+    if (!r.ok) throw new Error(await r.text());
+    await loadDevisList();
+  }catch(e){
+    console.error(e);
+    alert('Erreur lors de la suppression : ' + e.message);
+  }
 }
 function loadDevis(i){
   const d = devisList[i];
