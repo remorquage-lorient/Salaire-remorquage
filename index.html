@@ -832,16 +832,13 @@
     <div id="usersList"></div>
 
     <div class="section-title" style="margin-top:16px;">➕ Ajouter un capitaine</div>
-    <div style="display:flex;gap:6px;margin-bottom:6px;">
-      <input type="text" id="newCapPrenom" placeholder="Prénom" style="flex:1;">
-      <input type="text" id="newCapNom" placeholder="NOM" style="flex:1;">
-    </div>
-    <input type="email" id="newCapEmail" placeholder="email@lorient.port.bzh" style="margin-bottom:6px;">
-    <div style="display:flex;gap:6px;align-items:center;position:relative;">
-      <input type="password" id="newCapPwd" placeholder="Mot de passe initial" style="flex:1;">
-      <span onclick="togglePwd('newCapPwd')" style="position:absolute;right:12px;cursor:pointer;font-size:16px;">👁️</span>
-    </div>
-    <button class="btn btn-gold" onclick="ajouterCapitaine()" style="margin-top:10px;">➕ Créer le compte</button>
+    <p style="font-size:12px;color:var(--muted);">
+      Se fait désormais dans le Dashboard Supabase (Authentication → Users
+      → Add user, cocher Auto Confirm), puis exécuter dans l'éditeur SQL :<br>
+      <code style="font-size:11px;">insert into profiles (id, prenom, nom, email, is_admin)
+select id, 'Prénom', 'NOM', email, false from auth.users
+where email = 'email@lorient.port.bzh';</code>
+    </p>
   </div>
 
   <div class="card" style="border-color: rgba(240,165,0,0.3);">
@@ -1495,56 +1492,25 @@ async function sauvegarderCddRecurrents() {
 }
 
 async function loadUsersList() {
-  const { data: users } = await db.from('users').select('id,prenom,nom,email,is_admin');
+  const { data: users } = await db.from('profiles').select('id,prenom,nom,email,is_admin');
   const c = document.getElementById('usersList');
   if (!c || !users) return;
   c.innerHTML = users.map(u => `
     <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;padding:8px;background:rgba(255,255,255,0.04);border-radius:8px;">
       <div style="flex:1;">
         <div style="font-size:13px;font-weight:600;">${u.prenom} ${u.nom} ${u.is_admin ? '⚙️' : ''}</div>
-        <div style="font-size:11px;color:var(--muted);">${u.email}</div>
+        <div style="font-size:11px;color:var(--muted);">${u.email || ''}</div>
       </div>
-      ${!u.is_admin ? `<button class="btn-sm danger" onclick="resetUserPwd('${u.id}','${u.prenom}')">🔑 Reset</button>` : ''}
+      ${(!u.is_admin && u.email) ? `<button class="btn-sm danger" onclick="resetUserPwd('${u.email}','${u.prenom}')">🔑 Reset</button>` : ''}
     </div>
   `).join('');
 }
 
-async function resetUserPwd(userId, prenom) {
-  if (!confirm('Réinitialiser le mot de passe de ' + prenom + ' à "lorient" ?')) return;
-  const hash = await hashPassword('lorient');
-  await db.from('users').update({password_hash: hash}).eq('id', userId);
-  toast('✅ Mot de passe de ' + prenom + ' réinitialisé à "lorient"');
-}
-
-async function ajouterCapitaine() {
-  const prenom = document.getElementById('newCapPrenom').value.trim();
-  const nom    = document.getElementById('newCapNom').value.trim().toUpperCase();
-  const email  = document.getElementById('newCapEmail').value.trim().toLowerCase();
-  const pwd    = document.getElementById('newCapPwd').value;
-
-  if (!prenom || !nom)  { toast('⚠️ Remplis prénom et nom'); return; }
-  if (!email)           { toast("⚠️ Remplis l'email"); return; }
-  if (!pwd || pwd.length < 4) { toast('⚠️ Mot de passe trop court (min 4 car.)'); return; }
-
-  // Vérifier si l'email existe déjà
-  const { data: existing } = await db.from('users').select('id').ilike('email', email).limit(1);
-  if (existing && existing.length > 0) { toast('❌ Cet email existe déjà'); return; }
-
-  const hash = await hashPassword(pwd);
-  const { error } = await db.from('users').insert({
-    prenom, nom, email, password_hash: hash, is_admin: false
-  });
-
-  if (error) { toast('❌ Erreur : ' + error.message); return; }
-
-  // Vider les champs
-  document.getElementById('newCapPrenom').value = '';
-  document.getElementById('newCapNom').value = '';
-  document.getElementById('newCapEmail').value = '';
-  document.getElementById('newCapPwd').value = '';
-
-  toast('✅ Compte créé pour ' + prenom + ' ' + nom);
-  await loadUsersList();
+async function resetUserPwd(email, prenom) {
+  if (!confirm('Envoyer un email de réinitialisation du mot de passe à ' + prenom + ' (' + email + ') ?')) return;
+  const { error } = await db.auth.resetPasswordForEmail(email);
+  if (error) { toast('❌ ' + error.message); return; }
+  toast('✅ Email de réinitialisation envoyé à ' + prenom);
 }
 
 function renderMarinsChips(containerId, type) {
@@ -2581,30 +2547,43 @@ function goSection(id) {
 
 // ── Distribution JS inter-capitaines ──
 async function distribuerJS(marinsSelected, jsVal, libelle, source, date) {
-  // Charger les users (capitaines) depuis Supabase
-  const { data: users } = await db.from('users').select('*');
-  if (!users) return;
+  // Charger les profils (capitaines) depuis Supabase
+  const { data: profils } = await db.from('profiles').select('id,nom,prenom');
+  if (!profils) return;
 
-  // Pour chaque marin dans marinsSelected, si c'est un capitaine (user existant)
+  // Pour chaque marin dans marinsSelected, si c'est un capitaine (profil existant)
   // on ajoute le JS dans son compte avec le bon mode de versement
   for (const m of marinsSelected) {
     if (m._antoine) {
-      // C'est moi — utiliser mon versement choisi
+      // C'est moi — écriture directe dans mon propre compte (autorisée par les
+      // règles d'accès puisque c'est ma propre ligne)
       const versement = m.versement || 'salaire';
       if (versement === 'recup' || versement === 'cet') {
         await ajouterMouvementJS(versement, jsVal, libelle, source, null, date, currentUser.id);
       }
       continue;
     }
-    // Chercher si ce marin est un capitaine (user dans la table users)
-    const user = users.find(u =>
-      u.nom?.toUpperCase() === m.nom?.toUpperCase() &&
-      u.prenom?.toLowerCase() === m.prenom?.toLowerCase()
+    // Chercher si ce marin est un capitaine (profil dans la table profiles)
+    const profil = profils.find(p =>
+      p.nom?.toUpperCase() === m.nom?.toUpperCase() &&
+      p.prenom?.toLowerCase() === m.prenom?.toLowerCase()
     );
-    if (user) {
+    if (profil) {
       const versement = m.versement || 'salaire';
       if (versement === 'recup' || versement === 'cet') {
-        await ajouterMouvementJS(versement, jsVal, libelle, source, null, date, user.id);
+        // Écriture dans le compte d'un AUTRE capitaine : passe par la fonction
+        // privilégiée côté serveur (les règles d'accès interdisent l'écriture
+        // directe dans le compte d'autrui)
+        const { error } = await db.rpc('rpc_distribuer_js', {
+          p_profile_id: profil.id,
+          p_type: versement,
+          p_valeur: jsVal,
+          p_libelle: libelle,
+          p_source: source,
+          p_ref_id: null,
+          p_date: date || new Date().toISOString().slice(0,10)
+        });
+        if (error) console.error('rpc_distribuer_js:', error.message);
       }
     }
   }
