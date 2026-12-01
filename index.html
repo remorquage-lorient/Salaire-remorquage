@@ -511,7 +511,7 @@
     </div>
     <div class="login-error" id="loginError"></div>
     <button class="btn btn-primary" onclick="checkLogin()" style="margin-top:8px;">Se connecter</button>
-    <div class="login-hint">Mot de passe par défaut : <b>lorient</b><br>À changer dans ⚙️ Config après connexion.</div>
+    <div class="login-hint"><a href="#" onclick="demanderResetMotDePasse();return false;" style="color:var(--foam);">Mot de passe oublié ?</a></div>
   </div>
 </div>
 
@@ -852,11 +852,6 @@
 
   <div class="card" style="border-color: rgba(240,165,0,0.3);">
     <div class="card-title">🔒 Mot de passe</div>
-    <label>Mot de passe actuel</label>
-    <div style="position:relative;">
-      <input type="password" id="pwdActuel" placeholder="••••••••" style="padding-right:44px;">
-      <span style="position:absolute;right:12px;top:50%;transform:translateY(-50%);cursor:pointer;font-size:18px;color:var(--muted);" onclick="togglePwd('pwdActuel')">👁️</span>
-    </div>
     <label>Nouveau mot de passe</label>
     <div style="position:relative;">
       <input type="password" id="pwdNouveau" placeholder="••••••••" style="padding-right:44px;">
@@ -1065,34 +1060,30 @@ const SUPA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsI
 const { createClient } = supabase;
 const db = createClient(SUPA_URL, SUPA_KEY);
 
-// ── Auth multi-utilisateurs ──
-// Hash simple SHA-256 via SubtleCrypto
-async function hashPassword(pwd) {
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(pwd));
-  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2,'0')).join('');
+// ── Auth multi-utilisateurs (Supabase Auth) ──
+let currentUser = null; // { id, nom, prenom, is_admin }
+
+async function chargerProfil(authUser) {
+  const { data, error } = await db.from('profiles')
+    .select('id,prenom,nom,is_admin')
+    .eq('id', authUser.id)
+    .single();
+  if (error || !data) {
+    console.error('Profil introuvable pour', authUser.email, error?.message);
+    return null;
+  }
+  return data;
 }
 
-let currentUser = null; // { id, nom, prenom, email, is_admin, marin_id }
-const SESSION_KEY = 'rem_session_v2';
-
-function saveSession(user) {
-  localStorage.setItem(SESSION_KEY, JSON.stringify({
-    user,
-    expires: Date.now() + 12*60*60*1000
-  }));
-}
-
-function checkSession() {
-  try {
-    const s = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
-    if (s && Date.now() < s.expires && s.user) {
-      currentUser = s.user;
-      document.getElementById('loginScreen').classList.add('hidden');
-      updateHeaderUser();
-      return true;
-    }
-  } catch(e) {}
-  return false;
+async function checkSession() {
+  const { data } = await db.auth.getSession();
+  if (!data?.session?.user) return false;
+  const profil = await chargerProfil(data.session.user);
+  if (!profil) return false;
+  currentUser = profil;
+  document.getElementById('loginScreen').classList.add('hidden');
+  updateHeaderUser();
+  return true;
 }
 
 async function checkLogin() {
@@ -1100,14 +1091,9 @@ async function checkLogin() {
   const pwd   = document.getElementById('loginInput').value;
   if (!email || !pwd) { showLoginError('Remplis email et mot de passe'); return; }
 
-  const hash = await hashPassword(pwd);
-  const { data, error } = await db.from('users')
-    .select('*')
-    .ilike('email', email)
-    .eq('password_hash', hash)
-    .single();
+  const { data, error } = await db.auth.signInWithPassword({ email, password: pwd });
 
-  if (error || !data) {
+  if (error || !data?.user) {
     const box = document.querySelector('.login-box');
     box.classList.add('shake');
     setTimeout(() => box.classList.remove('shake'), 400);
@@ -1116,11 +1102,26 @@ async function checkLogin() {
     return;
   }
 
-  currentUser = data;
-  saveSession(data);
+  const profil = await chargerProfil(data.user);
+  if (!profil) {
+    showLoginError('Compte non reconnu — contacte Antoine');
+    return;
+  }
+
+  currentUser = profil;
   document.getElementById('loginScreen').classList.add('hidden');
   updateHeaderUser();
   init();
+}
+
+async function demanderResetMotDePasse() {
+  const email = document.getElementById('loginEmail').value.trim().toLowerCase();
+  if (!email) { showLoginError('Entre ton email ci-dessus puis clique à nouveau sur le lien'); return; }
+  const { error } = await db.auth.resetPasswordForEmail(email);
+  if (error) { showLoginError('Erreur : ' + error.message); return; }
+  showLoginError('');
+  const hint = document.querySelector('.login-hint');
+  if (hint) hint.innerHTML = '✅ Email envoyé à ' + email + ' si ce compte existe.';
 }
 
 function showLoginError(msg) {
@@ -1138,28 +1139,20 @@ function togglePwd(id) {
 }
 
 async function changerMotDePasse() {
-  const actuel  = document.getElementById('pwdActuel').value;
   const nouveau = document.getElementById('pwdNouveau').value;
   const confirm = document.getElementById('pwdConfirm').value;
   if (!nouveau || nouveau.length < 6) { toast('⚠️ Mot de passe trop court (min 6 caractères)'); return; }
   if (nouveau !== confirm) { toast('⚠️ Les mots de passe ne correspondent pas'); return; }
 
-  const hashActuel = await hashPassword(actuel);
-  const { data } = await db.from('users').select('id').eq('id', currentUser.id).eq('password_hash', hashActuel).single();
-  if (!data) { toast('❌ Mot de passe actuel incorrect'); return; }
-
-  const hashNew = await hashPassword(nouveau);
-  await db.from('users').update({ password_hash: hashNew }).eq('id', currentUser.id);
-  currentUser.password_hash = hashNew;
-  saveSession(currentUser);
-  document.getElementById('pwdActuel').value = '';
+  const { error } = await db.auth.updateUser({ password: nouveau });
+  if (error) { toast('❌ ' + error.message); return; }
   document.getElementById('pwdNouveau').value = '';
   document.getElementById('pwdConfirm').value = '';
   toast('✅ Mot de passe changé');
 }
 
-function seDeconnecter() {
-  localStorage.removeItem(SESSION_KEY);
+async function seDeconnecter() {
+  await db.auth.signOut();
   currentUser = null;
   location.reload();
 }
@@ -1171,55 +1164,9 @@ function updateHeaderUser() {
   }
 }
 
-// Init utilisateurs par défaut (premier lancement)
-async function initDefaultUsers() {
-  // Vérifier si Antoine existe déjà (check précis)
-  const { data, error } = await db.from('users')
-    .select('id')
-    .eq('email', 'antoine.josse@lorient.port.bzh')
-    .limit(1);
-
-  if (error) {
-    console.error('Erreur vérification users:', error.message);
-    // Afficher l'erreur sur l'écran login
-    const hint = document.querySelector('.login-hint');
-    if (hint) hint.innerHTML = '<span style="color:#e05555;">❌ Erreur DB: ' + error.message + '</span>';
-    return;
-  }
-
-  if (data && data.length > 0) {
-    console.log('Utilisateurs déjà initialisés');
-    return;
-  }
-
-  // Premier lancement — créer les 4 comptes
-  console.log('Création des utilisateurs...');
-  const hint = document.querySelector('.login-hint');
-  if (hint) hint.innerHTML = '⏳ Initialisation en cours...';
-
-  const defaultHash = await hashPassword('lorient');
-  const users = [
-    { prenom:'Antoine',  nom:'JOSSE',   email:'antoine.josse@lorient.port.bzh',   is_admin:true,  password_hash:defaultHash },
-    { prenom:'François', nom:'SAUVAGE', email:'francois.sauvage@lorient.port.bzh', is_admin:false, password_hash:defaultHash },
-    { prenom:'Antonin',  nom:'KOTAS',   email:'antonin.kotas@lorient.port.bzh',   is_admin:false, password_hash:defaultHash },
-    { prenom:'Laurent',  nom:'FURIC',   email:'laurent.furic@lorient.port.bzh',   is_admin:false, password_hash:defaultHash },
-  ];
-
-  const { error: insertErr } = await db.from('users').insert(users);
-  if (insertErr) {
-    console.error('Erreur création users:', insertErr.message);
-    if (hint) hint.innerHTML = '<span style="color:#e05555;">❌ Erreur création comptes: ' + insertErr.message + '</span>';
-    return;
-  }
-
-  console.log('✅ 4 comptes créés, mot de passe: lorient');
-  if (hint) hint.innerHTML = '✅ Comptes créés ! Mot de passe par défaut : <b>lorient</b>';
-}
-
-// Démarrage : initialiser les users puis vérifier session
+// Démarrage : vérifier la session Supabase Auth
 (async () => {
-  await initDefaultUsers();
-  if (checkSession()) {
+  if (await checkSession()) {
     init();
   }
 })();
