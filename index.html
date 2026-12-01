@@ -515,6 +515,27 @@
   </div>
 </div>
 
+<div id="recoveryScreen" style="display:none;position:fixed;inset:0;z-index:9999;background:var(--navy);flex-direction:column;align-items:center;justify-content:center;padding:32px;">
+  <div class="login-logo">🔑</div>
+  <div class="login-title">Nouveau mot de passe</div>
+  <div class="login-sub">LORIENT · PORT DE COMMERCE</div>
+  <div class="login-box">
+    <div class="login-input-wrap">
+      <input type="password" id="recoveryPwd" placeholder="Nouveau mot de passe"
+        oninput="document.getElementById('recoveryError').textContent=''">
+      <span class="login-eye" onclick="togglePwd('recoveryPwd')">👁️</span>
+    </div>
+    <div class="login-input-wrap">
+      <input type="password" id="recoveryPwdConfirm" placeholder="Confirmer le mot de passe"
+        onkeydown="if(event.key==='Enter') validerNouveauMotDePasseRecovery()"
+        oninput="document.getElementById('recoveryError').textContent=''">
+      <span class="login-eye" onclick="togglePwd('recoveryPwdConfirm')">👁️</span>
+    </div>
+    <div class="login-error" id="recoveryError"></div>
+    <button class="btn btn-primary" onclick="validerNouveauMotDePasseRecovery()" style="margin-top:8px;">Valider</button>
+  </div>
+</div>
+
 <div class="header">
   <span class="header-icon">⚓</span>
   <span class="header-title">Rem'Salaire</span>
@@ -1114,11 +1135,39 @@ async function checkLogin() {
 async function demanderResetMotDePasse() {
   const email = document.getElementById('loginEmail').value.trim().toLowerCase();
   if (!email) { showLoginError('Entre ton email ci-dessus puis clique à nouveau sur le lien'); return; }
-  const { error } = await db.auth.resetPasswordForEmail(email);
+  const { error } = await db.auth.resetPasswordForEmail(email, {
+    redirectTo: window.location.origin + window.location.pathname
+  });
   if (error) { showLoginError('Erreur : ' + error.message); return; }
   showLoginError('');
   const hint = document.querySelector('.login-hint');
   if (hint) hint.innerHTML = '✅ Email envoyé à ' + email + ' si ce compte existe.';
+}
+
+async function validerNouveauMotDePasseRecovery() {
+  const nouveau = document.getElementById('recoveryPwd').value;
+  const confirm = document.getElementById('recoveryPwdConfirm').value;
+  const err = document.getElementById('recoveryError');
+  if (!nouveau || nouveau.length < 6) { err.textContent = 'Mot de passe trop court (min 6 caractères)'; return; }
+  if (nouveau !== confirm) { err.textContent = 'Les mots de passe ne correspondent pas'; return; }
+
+  const { error } = await db.auth.updateUser({ password: nouveau });
+  if (error) { err.textContent = 'Erreur : ' + error.message; return; }
+
+  document.getElementById('recoveryScreen').style.display = 'none';
+  history.replaceState(null, '', window.location.pathname);
+
+  const { data } = await db.auth.getSession();
+  if (data?.session?.user) {
+    const profil = await chargerProfil(data.session.user);
+    if (profil) {
+      currentUser = profil;
+      updateHeaderUser();
+      init();
+      return;
+    }
+  }
+  document.getElementById('loginScreen').classList.remove('hidden');
 }
 
 function showLoginError(msg) {
@@ -1161,8 +1210,21 @@ function updateHeaderUser() {
   }
 }
 
-// Démarrage : vérifier la session Supabase Auth
+// Démarrage : vérifier la session Supabase Auth, ou gérer le retour
+// d'un lien "mot de passe oublié" (type=recovery dans l'URL)
 (async () => {
+  const hashParams = new URLSearchParams(window.location.hash.substring(1));
+  const hashError = hashParams.get('error_description');
+  if (hashError) {
+    showLoginError('Lien invalide ou expiré — redemande un email via "Mot de passe oublié".');
+    history.replaceState(null, '', window.location.pathname);
+    return;
+  }
+  if (hashParams.get('type') === 'recovery') {
+    document.getElementById('loginScreen').classList.add('hidden');
+    document.getElementById('recoveryScreen').style.display = 'flex';
+    return;
+  }
   if (await checkSession()) {
     init();
   }
