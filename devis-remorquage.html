@@ -9,6 +9,7 @@
 <meta name="apple-mobile-web-app-title" content="Devis Remorquage">
 <link rel="apple-touch-icon" href="logo-remorquage.png">
 <title>Devis Remorquage</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
 body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#f0f4f8;min-height:100vh;color:#1a1a2e}
@@ -135,32 +136,53 @@ input:checked+.toggle-slider:before{transform:translateX(22px)}
 </head>
 <body>
 
-<!-- PIN -->
+<!-- LOGIN -->
 <div id="pin-screen" class="screen active">
   <div class="pin-header">
     <img src="logo-remorquage.png" class="pin-logo" alt="Port de Commerce">
     <div class="pin-title">Devis Remorquage</div>
     <div class="pin-subtitle">SAS Port de Commerce de Lorient</div>
   </div>
-  <div class="pin-dots">
-    <div class="pin-dot" id="d0"></div><div class="pin-dot" id="d1"></div>
-    <div class="pin-dot" id="d2"></div><div class="pin-dot" id="d3"></div>
+  <div class="card" style="max-width:340px;margin:0 auto">
+    <div class="field">
+      <label>Email</label>
+      <input type="email" id="login-email" placeholder="prenom.nom@lorient.port.bzh"
+        onkeydown="if(event.key==='Enter') document.getElementById('login-pwd').focus()">
+    </div>
+    <div class="field">
+      <label>Mot de passe</label>
+      <input type="password" id="login-pwd" placeholder="Mot de passe"
+        onkeydown="if(event.key==='Enter') checkLogin()"
+        oninput="document.getElementById('pin-error').textContent=''">
+    </div>
+    <div class="pin-error" id="pin-error"></div>
+    <button class="btn btn-primary" onclick="checkLogin()">Se connecter</button>
+    <div style="text-align:center;margin-top:10px">
+      <a href="#" onclick="demanderResetMotDePasse();return false;" style="color:#185FA5;font-size:13px">Mot de passe oublié ?</a>
+    </div>
   </div>
-  <div class="pin-grid">
-    <button class="pin-btn" onclick="pinPress('1')">1</button>
-    <button class="pin-btn" onclick="pinPress('2')">2</button>
-    <button class="pin-btn" onclick="pinPress('3')">3</button>
-    <button class="pin-btn" onclick="pinPress('4')">4</button>
-    <button class="pin-btn" onclick="pinPress('5')">5</button>
-    <button class="pin-btn" onclick="pinPress('6')">6</button>
-    <button class="pin-btn" onclick="pinPress('7')">7</button>
-    <button class="pin-btn" onclick="pinPress('8')">8</button>
-    <button class="pin-btn" onclick="pinPress('9')">9</button>
-    <button class="pin-btn"></button>
-    <button class="pin-btn" onclick="pinPress('0')">0</button>
-    <button class="pin-btn del" onclick="pinDel()">⌫</button>
+</div>
+
+<!-- RECOVERY -->
+<div id="recovery-screen" class="screen">
+  <div class="pin-header">
+    <img src="logo-remorquage.png" class="pin-logo" alt="Port de Commerce">
+    <div class="pin-title">Nouveau mot de passe</div>
   </div>
-  <div class="pin-error" id="pin-error"></div>
+  <div class="card" style="max-width:340px;margin:0 auto">
+    <div class="field">
+      <label>Nouveau mot de passe</label>
+      <input type="password" id="recovery-pwd" oninput="document.getElementById('recovery-error').textContent=''">
+    </div>
+    <div class="field">
+      <label>Confirmer</label>
+      <input type="password" id="recovery-pwd-confirm"
+        onkeydown="if(event.key==='Enter') validerNouveauMotDePasseRecovery()"
+        oninput="document.getElementById('recovery-error').textContent=''">
+    </div>
+    <div class="pin-error" id="recovery-error"></div>
+    <button class="btn btn-primary" onclick="validerNouveauMotDePasseRecovery()">Valider</button>
+  </div>
 </div>
 
 <!-- Main -->
@@ -387,7 +409,7 @@ Toilette de mer à la charge du remorqué</textarea>
     <div id="devis-list"></div>
   </div>
 
-  <button class="btn btn-ghost" onclick="logout()" style="margin-top:6px">Verrouiller</button>
+  <button class="btn btn-ghost" onclick="logout()" style="margin-top:6px">Se déconnecter</button>
 </div>
 
 <!-- ===== PRINT ROOT ===== -->
@@ -396,7 +418,8 @@ Toilette de mer à la charge du remorqué</textarea>
 <script>
 const SB = 'https://ypbkkudsztqsnqgbqjyg.supabase.co';
 const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlwYmtrdWRzenRxc25xZ2JxanlnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzYyNDU2NDgsImV4cCI6MjA5MTgyMTY0OH0.tyTFTfaQp-44ubjcrQNqIPg7jSVPBBWZqdsV2cyeR9A';
-const PIN = '0321';
+const { createClient } = supabase;
+const db = createClient(SB, KEY);
 const H = {'apikey':KEY,'Authorization':'Bearer '+KEY,'Content-Type':'application/json'};
 const fmt = n => new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR'}).format(n||0);
 const fmtDate = d => { if(!d) return ''; const [y,m,day]=d.split('-'); return `${day}/${m}/${y}`; };
@@ -424,34 +447,93 @@ let currentMode = 'b1';
 let state = { lines: [], editingId: null, numero: null };
 let devisList = [];
 
-// ── PIN ──────────────────────────────────────────────────
-let pinValue = '';
-function pinPress(d){
-  if (!d || pinValue.length>=4) return;
-  pinValue += d;
-  updateDots();
-  if (pinValue.length===4){
-    setTimeout(()=>{
-      if (pinValue===PIN){
-        document.getElementById('pin-screen').classList.remove('active');
-        document.getElementById('main-screen').classList.add('active');
-        init();
-      } else {
-        document.getElementById('pin-error').textContent = 'Code incorrect';
-        pinValue=''; updateDots();
-      }
-    },150);
-  }
+// ── Auth (Supabase Auth — même système que remsalaire) ──────
+let currentUser = null; // { id, prenom, nom, is_admin }
+
+async function chargerProfil(authUser){
+  const { data, error } = await db.from('profiles')
+    .select('id,prenom,nom,is_admin')
+    .eq('id', authUser.id)
+    .single();
+  if (error || !data) { console.error('Profil introuvable', error?.message); return null; }
+  return data;
 }
-function pinDel(){ pinValue = pinValue.slice(0,-1); updateDots(); document.getElementById('pin-error').textContent=''; }
-function updateDots(){ for(let i=0;i<4;i++) document.getElementById('d'+i).classList.toggle('filled', i<pinValue.length); }
-function logout(){ location.reload(); }
+
+function activerSession(profil, session){
+  currentUser = profil;
+  H.Authorization = 'Bearer ' + session.access_token;
+  document.getElementById('pin-screen').classList.remove('active');
+  document.getElementById('recovery-screen').classList.remove('active');
+  document.getElementById('main-screen').classList.add('active');
+}
+
+async function checkSession(){
+  const { data } = await db.auth.getSession();
+  if (!data?.session?.user) return false;
+  const profil = await chargerProfil(data.session.user);
+  if (!profil) return false;
+  activerSession(profil, data.session);
+  return true;
+}
+
+async function checkLogin(){
+  const email = document.getElementById('login-email').value.trim().toLowerCase();
+  const pwd = document.getElementById('login-pwd').value;
+  if (!email || !pwd) { document.getElementById('pin-error').textContent = 'Remplis email et mot de passe'; return; }
+
+  const { data, error } = await db.auth.signInWithPassword({ email, password: pwd });
+  if (error || !data?.user) {
+    document.getElementById('pin-error').textContent = 'Email ou mot de passe incorrect';
+    return;
+  }
+  const profil = await chargerProfil(data.user);
+  if (!profil) { document.getElementById('pin-error').textContent = 'Compte non reconnu — contacte Antoine'; return; }
+  activerSession(profil, data.session);
+  init();
+}
+
+async function demanderResetMotDePasse(){
+  const email = document.getElementById('login-email').value.trim().toLowerCase();
+  if (!email) { document.getElementById('pin-error').textContent = "Entre ton email ci-dessus puis reclique sur le lien"; return; }
+  const { error } = await db.auth.resetPasswordForEmail(email, {
+    redirectTo: window.location.origin + window.location.pathname
+  });
+  if (error) { document.getElementById('pin-error').textContent = 'Erreur : ' + error.message; return; }
+  document.getElementById('pin-error').style.color = '#1D9E75';
+  document.getElementById('pin-error').textContent = '✅ Email envoyé si ce compte existe.';
+}
+
+async function validerNouveauMotDePasseRecovery(){
+  const nouveau = document.getElementById('recovery-pwd').value;
+  const confirmPwd = document.getElementById('recovery-pwd-confirm').value;
+  const err = document.getElementById('recovery-error');
+  if (!nouveau || nouveau.length<6) { err.textContent = 'Mot de passe trop court (min 6 caractères)'; return; }
+  if (nouveau !== confirmPwd) { err.textContent = 'Les mots de passe ne correspondent pas'; return; }
+
+  const { error } = await db.auth.updateUser({ password: nouveau });
+  if (error) { err.textContent = 'Erreur : ' + error.message; return; }
+
+  history.replaceState(null, '', window.location.pathname);
+  const { data } = await db.auth.getSession();
+  if (data?.session?.user) {
+    const profil = await chargerProfil(data.session.user);
+    if (profil) { activerSession(profil, data.session); init(); return; }
+  }
+  document.getElementById('recovery-screen').classList.remove('active');
+  document.getElementById('pin-screen').classList.add('active');
+}
+
+async function logout(){
+  await db.auth.signOut();
+  location.reload();
+}
 
 // ── Init ─────────────────────────────────────────────────
 let FORFAIT_CARBURANT_MAJ = null; // date ISO (YYYY-MM-DD) de la dernière mise à jour du forfait
 
 async function init(){
   document.getElementById('info-date').value = new Date().toISOString().slice(0,10);
+  if (currentUser) document.getElementById('info-capitaine').value = currentUser.prenom + ' ' + currentUser.nom;
   new Image().src = 'signature-josse.png';
   await loadConfig();
   document.getElementById('b1-carburant').value = FORFAIT_CARBURANT_DEFAUT;
@@ -915,6 +997,25 @@ function loadDevis(i){
   renderLines();
   window.scrollTo({top:0, behavior:'smooth'});
 }
+
+// ── Démarrage : session existante, ou retour d'un lien "mot de passe oublié" ──
+(async () => {
+  const hashParams = new URLSearchParams(window.location.hash.substring(1));
+  const hashError = hashParams.get('error_description');
+  if (hashError) {
+    document.getElementById('pin-error').textContent = 'Lien invalide ou expiré — redemande un email via "Mot de passe oublié".';
+    history.replaceState(null, '', window.location.pathname);
+    return;
+  }
+  if (hashParams.get('type') === 'recovery') {
+    document.getElementById('pin-screen').classList.remove('active');
+    document.getElementById('recovery-screen').classList.add('active');
+    return;
+  }
+  if (await checkSession()) {
+    init();
+  }
+})();
 </script>
 </body>
 </html>
