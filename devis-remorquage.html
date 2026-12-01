@@ -904,15 +904,20 @@ function envoyerDevisParEmail(i){
   const destinataire = d.destinataire || d.client_contact || '';
   const body = `Bonjour${destinataire?' '+destinataire:''},\n\nVeuillez trouver ci-joint notre devis${d.navire?' pour '+d.navire:''}.\n\nCordialement,\n${d.capitaine||''}\n\n(Pense à joindre le PDF correspondant avant d'envoyer)`;
   const mailto = `mailto:?cc=${encodeURIComponent(EMAIL_PARTAGE)}&subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-  // Lien <a> cliqué par programme plutôt que window.location.href : évite que la
-  // page elle-même navigue/se recharge si aucun client mail par défaut n'est
-  // configuré sur le PC.
-  const a = document.createElement('a');
-  a.href = mailto;
-  a.style.display = 'none';
-  document.body.appendChild(a);
-  a.click();
-  setTimeout(() => document.body.removeChild(a), 100);
+  // window.open plutôt que window.location.href : évite que la page elle-même
+  // navigue/se recharge si aucun client mail par défaut n'est configuré sur le PC.
+  window.open(mailto, '_blank');
+  // Si rien ne s'ouvre (pas de client mail par défaut configuré dans Windows),
+  // on propose quand même le texte prêt à copier dans Outlook manuellement.
+  setTimeout(() => {
+    if (confirm("Si Outlook ne s'est pas ouvert, clique OK pour copier le texte du mail (objet + message) et colle-le toi-même dans un nouveau mail.")) {
+      const texte = `À : \nCc : ${EMAIL_PARTAGE}\nObjet : ${subject}\n\n${body}`;
+      navigator.clipboard.writeText(texte).then(
+        () => alert('✅ Texte copié — colle-le (Ctrl+V) dans un nouveau mail Outlook.'),
+        () => prompt('Copie ce texte manuellement :', texte)
+      );
+    }
+  }, 600);
 }
 
 function waitForImages(container){
